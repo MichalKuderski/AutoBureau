@@ -1,5 +1,5 @@
 import {randomBytes,randomUUID,createCipheriv,createDecipheriv} from 'node:crypto';
-import {it,expect,describe} from 'vitest';
+import {it,expect,describe,vi} from 'vitest';
 import {createKmsCustody,type KmsBinding,type KmsPort} from './kms-custody.js';
 
 /* Fake KMS with the real contract that matters: the wrapped key only unwraps under the
@@ -48,4 +48,83 @@ describe('KMS-shaped financial custody seam',()=>{
   expect(await c.useAsync({...b,revision:2},next,async v=>v===t)).toBe(true);
   await expect(c.useAsync(b,next,async()=>1)).rejects.toThrow();
  });
+});
+
+
+it.each(['seal','open'] as const)('custody aborts a timed-out %s and disposes late plaintext from a cancellation-ignoring port',async operation=>{
+ const kms=fakeKms(),b=binding(),t=token(),e=await createKmsCustody(kms,KEY).seal(b,t);
+ let signal:AbortSignal|undefined,finish!:()=>void,called=false;
+ const late=new Uint8Array(32).fill(7);
+ const delayed=(options?:{signal?:AbortSignal})=>{signal=options?.signal;return new Promise<{plaintext:Uint8Array;ciphertext:Uint8Array;keyId:string}>(resolve=>{
+  finish=()=>resolve({plaintext:late,ciphertext:new Uint8Array(32),keyId:KEY});
+ });};
+ const port:KmsPort={generateDataKey:(input,options)=>operation==='seal'?delayed(options):kms.generateDataKey(input,options),
+  decrypt:(_input,options)=>delayed(options)};
+ vi.useFakeTimers();
+ try{
+  const custody=createKmsCustody(port,KEY,100);
+  const pending=operation==='seal'?custody.seal(b,t):custody.useAsync(b,e,async()=>{called=true;return 'safe';});
+  const refused=expect(pending).rejects.toThrow(/^Financial custody refused$/);
+  await vi.advanceTimersByTimeAsync(100);await refused;expect(signal?.aborted).toBe(true);expect(called).toBe(false);
+  finish();await vi.advanceTimersByTimeAsync(0);expect([...late].every(v=>v===0)).toBe(true);
+ }finally{vi.useRealTimers();}
+});
+
+it.each(['short-key','oversized-key','wrong-key-id','missing-ciphertext','oversized-ciphertext'] as const)(
+ 'seal validates %s before copying the data key and zeroes available plaintext',async kind=>{
+ const plaintext=new Uint8Array(kind==='short-key'?31:kind==='oversized-key'?1024*1024:32).fill(7);
+ const result={plaintext,keyId:kind==='wrong-key-id'?'alias/other':KEY,
+  ciphertext:kind==='missing-ciphertext'?undefined:new Uint8Array(kind==='oversized-ciphertext'?1025:32)};
+ const port:KmsPort={generateDataKey:async()=>result as Awaited<ReturnType<KmsPort['generateDataKey']>>,
+  decrypt:async()=>{throw new Error('unused');}};
+ const copy=vi.spyOn(Buffer,'from');
+ try{
+  await expect(createKmsCustody(port,KEY).seal(binding(),token())).rejects.toThrow(/^Financial custody refused$/);
+  expect(copy.mock.calls.some(args=>(args[0] as unknown)===plaintext)).toBe(false);
+  expect(plaintext.every(v=>v===0)).toBe(true);
+ }finally{copy.mockRestore();}
+});
+
+it.each(['short-key','oversized-key','wrong-key-id'] as const)(
+ 'open validates %s before copying the data key and zeroes available plaintext',async kind=>{
+ const kms=fakeKms(),b=binding(),e=await createKmsCustody(kms,KEY).seal(b,token());
+ const plaintext=new Uint8Array(kind==='short-key'?31:kind==='oversized-key'?1024*1024:32).fill(7);
+ const port:KmsPort={generateDataKey:kms.generateDataKey,decrypt:async()=>({plaintext,keyId:kind==='wrong-key-id'?'alias/other':KEY})};
+ const copy=vi.spyOn(Buffer,'from');let called=false;
+ try{
+  await expect(createKmsCustody(port,KEY).useAsync(b,e,async()=>{called=true;})).rejects.toThrow(/^Financial custody refused$/);
+  expect(copy.mock.calls.some(args=>(args[0] as unknown)===plaintext)).toBe(false);
+  expect(plaintext.every(v=>v===0)).toBe(true);expect(called).toBe(false);
+ }finally{copy.mockRestore();}
+ });
+
+it('zeroes owned unauthenticated GCM output and the unwrapped key when the tag is invalid',async()=>{
+ const kms=fakeKms(),b=binding(),t=token(),envelope=await createKmsCustody(kms,KEY).seal(b,t);
+ const sealed=Buffer.from(envelope.ciphertext,'base64url'),last=sealed.length-1;
+ sealed[last]=sealed[last]!^1; // Alter only the tag: update still yields the original token bytes.
+ const tampered={...envelope,ciphertext:sealed.toString('base64url')};
+ let unwrapped:Uint8Array|undefined,called=false;
+ const port:KmsPort={generateDataKey:kms.generateDataKey,async decrypt(input,options){
+  const result=await kms.decrypt(input,options);unwrapped=result.plaintext;return result;
+ }};
+ const tokenBytes=Buffer.from(t),ownedDecoded:Buffer[]=[];
+ // Observe real crypto output without replacing encryption/decryption or final().
+ // The public zero-key probe obtains the same native decipher prototype and is
+ // immediately destroyed; it never holds a provider token or operational key.
+ const probe=createDecipheriv('aes-256-gcm',Buffer.alloc(32),Buffer.alloc(12));
+ const prototype=Object.getPrototypeOf(probe) as ReturnType<typeof createDecipheriv>;
+ probe.destroy();
+ const originalUpdate=prototype.update,update=vi.spyOn(prototype,'update');
+ update.mockImplementation(function(this:ReturnType<typeof createDecipheriv>,...args:unknown[]){
+  const result=Reflect.apply(originalUpdate,this,args) as Buffer|string;
+  if(Buffer.isBuffer(result)&&result.equals(tokenBytes))ownedDecoded.push(result);
+  return result;
+ } as typeof originalUpdate);
+ try{
+  await expect(createKmsCustody(port,KEY).useAsync(b,tampered,async()=>{called=true;return 'safe';})).rejects.toThrow(/^Financial custody refused$/);
+  expect(ownedDecoded).toHaveLength(1);
+  expect(ownedDecoded[0]!.every(value=>value===0)).toBe(true);
+  expect(unwrapped).toBeInstanceOf(Uint8Array);
+  expect(unwrapped!.every(value=>value===0)).toBe(true);expect(called).toBe(false);
+ }finally{update.mockRestore();tokenBytes.fill(0);}
 });

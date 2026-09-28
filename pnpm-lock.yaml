@@ -262,6 +262,10 @@ importers:
         version: 3.2.7(@types/node@22.20.1)(happy-dom@16.8.1)(jiti@2.7.0)(lightningcss@1.32.0)(yaml@2.9.0)
 
   services/plaid:
+    dependencies:
+      '@aws-sdk/client-kms':
+        specifier: 3.1130.0
+        version: 3.1130.0
     devDependencies:
       '@types/node':
         specifier: ^22.20.1
@@ -288,6 +292,10 @@ packages:
 
   '@aws-sdk/client-cloudwatch@3.1130.0':
     resolution: {integrity: sha512-XtBeFWchp4+mxl6aLbL+X072sTIFMgWx2rhrsMjmVOczXCFM443FbYOtRef3hMNAK5Uh9wzjWTdvj7CbIQpsMw==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-kms@3.1130.0':
+    resolution: {integrity: sha512-hRmzoskEF9a9M9antlDbQsEKKWfR9B0ypYeFACUYLQnqN4Jsx2JU8N5dJsSWbpgwslpwnWDWXkOatyV/IechXg==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-s3@3.1130.0':
@@ -2511,6 +2519,17 @@ snapshots:
       '@smithy/core': 3.34.1
       '@smithy/fetch-http-handler': 5.8.0
       '@smithy/middleware-compression': 4.6.2
+      '@smithy/node-http-handler': 4.12.1
+      '@smithy/types': 4.18.0
+      tslib: 2.8.1
+
+  '@aws-sdk/client-kms@3.1130.0':
+    dependencies:
+      '@aws-sdk/core': 3.978.0
+      '@aws-sdk/credential-provider-node': 3.972.83
+      '@aws-sdk/types': 3.974.5
+      '@smithy/core': 3.34.1
+      '@smithy/fetch-http-handler': 5.8.0
       '@smithy/node-http-handler': 4.12.1
       '@smithy/types': 4.18.0
       tslib: 2.8.1

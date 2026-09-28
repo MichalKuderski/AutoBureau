@@ -347,3 +347,63 @@ a known other-household digest alongside a caller-chosen household, real indexed
 exchange publication and its audit, and the existing restricted privacy inventory
 suite. Exact-candidate positive, mutation and migration-rehearsal receipts are required
 before release evidence can mark this boundary verified.
+
+
+### Proposed AWS custody adapter increment — isolated implementation, no activation
+
+This isolated increment keeps the v2 persistent envelope, full-binding AES-GCM AAD,
+revision/CAS and v1 readers unchanged. The injected KMS port gains an optional abort
+signal. Custody aborts at its existing deadline and zeroes any plaintext key returned
+late by a cancellation-ignoring port. The separate `./aws-kms` export uses only the
+AWS KMS service package; importing the existing local default does not construct an
+AWS client or confer cloud authority. The isolated package now pins
+`@aws-sdk/client-kms` exactly at `3.1130.0` with its lockfile closure. The source and
+dependency review do not establish hosted admission or deployed KMS evidence.
+
+The adapter requires one exact full, single-region symmetric key ARN whose account
+and region match explicit configuration. The dedicated runtime receives only
+`kms:GenerateDataKey` and `kms:Decrypt` on that ARN; key state/spec/rotation and
+non-root deployment authority are verified outside the runtime. Generate requests
+AES_256; decrypt pins SYMMETRIC_DEFAULT; both verify the returned key ARN and exact
+32-byte key length. Existing 1024-byte wrapped-key bounds are preserved. The SDK is
+configured for one attempt, an explicit HTTPS regional endpoint, bounded connection/
+request deadlines, a cancellation signal and a silent logger. There is no environment
+credential lookup or default provider chain: only an explicit short-lived session
+provider from the separately reviewed runtime composition. Raw SDK errors never
+escape. This source does not verify that provider's deployed principal or key policy.
+The local deadline bounds caller waiting, including credential resolution, and aborts
+the SDK request. The SDK AbortSignal does not cancel I/O hidden inside the injected
+credential provider; federation composition must establish its own finite I/O budget,
+cancellation behavior and retry policy. A late credential result must not restart an
+aborted request. Local SDK-double checks do not replace installed-SDK verification.
+
+AWS [logs encryption context in CloudTrail](https://docs.aws.amazon.com/kms/latest/developerguide/encrypt_context.html).
+To avoid emitting raw household/Item/provider Item identifiers, the proposed adapter
+maps the validated complete context to fixed `purpose=pellum-financial-custody`,
+`version=2`, `environment=sandbox`, plus `binding=SHA256(domain || canonical context)`.
+The domain is `pellum-plaid-kms-context-v1` followed by one zero byte; canonical context
+is the existing JSON array of lexically sorted `[key,value]` pairs. The digest includes
+every original binding field. The domain's `v1` versions the AWS context mapping;
+it does not change or downgrade persistent envelope `version=2`. The full original
+context remains GCM AAD; only the
+AWS wrapping context changes. Both generate and decrypt derive the same map. There
+is no raw-context fallback. This is a wrapping-context contract for the NEW dedicated
+key, not a silent rewrite of any existing AWS envelope. No AWS envelopes are claimed
+to exist. The digest permits pseudonymous correlation in provider audit logs; normal
+log access/retention controls remain required.
+
+Key policy/IAM must restrict purpose/version/environment, require the binding context
+key, and permit only the four reviewed encryption-context key names. No key aliases,
+other keys, grant tokens, grant administration, broad KMS actions, or web/billing/
+document/model/preview principal authority are introduced. This draft contains no
+policy document and does not establish deployed isolation. A fully privileged Plaid
+runtime remains trusted with provider data; context hashing is not authorization.
+
+SDK-double tests and deadline-buffer checks are included as local evidence only;
+each verification receipt applies to its recorded source bytes. Before hosted
+admission: complete review of the pinned dependency and lock closure; run the exact
+full suite and mutations; independently verify new key policy,
+rotation, federation, denied principals and operation audit; complete hosted runtime,
+Sandbox schema/login/provider lifecycle and privacy/restore admission gates. No
+non-root identity, AWS resource, provider lifecycle or release gate is marked PASS
+by this draft, and no production action is authorized.
