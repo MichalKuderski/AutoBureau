@@ -4,5 +4,5 @@
  "exports":{".":{"types":"./dist/local-custody.d.ts","default":"./dist/local-custody.js"},"./kms-custody":{"types":"./dist/kms-custody.d.ts","default":"./dist/kms-custody.js"},"./aws-kms":{"types":"./dist/aws-kms.d.ts","default":"./dist/aws-kms.js"}},
  "scripts":{"build":"tsc -p tsconfig.json","typecheck":"tsc -p tsconfig.json --noEmit","test":"vitest run"},
  "dependencies":{"@aws-sdk/client-kms":"3.1130.0"},
- "devDependencies":{"@types/node":"^22.20.1","typescript":"^5.8.0","vitest":"^3.0.0"}
+ "devDependencies":{"@types/node":"^22.20.1","typescript":"^5.8.0","vitest":"4.1.12"}
 }

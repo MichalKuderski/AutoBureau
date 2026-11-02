@@ -8,6 +8,17 @@ export default defineConfig({
   esbuild: { jsx: "automatic", jsxImportSource: "react" },
   test: {
     environment: "happy-dom",
+    // Vitest executes the test modules and React callbacks. DOM-inserted scripts
+    // and remote resources are unnecessary here; retain Happy DOM 21's defaults.
+    // This is not a sandbox or a blanket block on explicit fetch calls.
+    environmentOptions: {
+      happyDOM: { settings: {
+        enableJavaScriptEvaluation: false,
+        enableCSSFileLoading: false,
+        enableIframePageLoading: false,
+        enableImageFileLoading: false,
+      } },
+    },
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.{test,spec}.{ts,tsx}"],

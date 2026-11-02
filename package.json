@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@10.34.5",
   "engines": {
-    "node": ">=22"
+    "node": "^22.13.0 || >=24.0.0"
   },
   "scripts": {
     "build": "turbo run build",
@@ -19,7 +19,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@next/eslint-plugin-next": "^16.2.12",
-    "eslint": "^9.39.5",
+    "eslint": "10.14.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.8.0",
     "turbo": "^2.5.0",
@@ -33,7 +33,12 @@
       "nanoid@^3": "3.3.18",
       "source-map-js": "1.2.2",
       "@vercel/cli-config>zod": "4.6.6",
-      "@prisma/config>deepmerge-ts": "8.0.0"
+      "@prisma/config>deepmerge-ts": "8.0.0",
+      "eslint-plugin-react-hooks>zod": "4.6.6",
+      "vitest>vite": "7.3.7",
+      "eslint>minimatch": "11.0.1",
+      "@eslint/config-array@>=0.23.5>minimatch": "11.0.1",
+      "@typescript-eslint/typescript-estree>minimatch": "11.0.1"
     }
   }
 }

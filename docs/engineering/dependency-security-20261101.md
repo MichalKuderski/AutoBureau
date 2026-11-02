@@ -127,6 +127,82 @@ Lock resolution also reports the inherited `@eslint/js10.0.1` peer expectation
 for ESLint10 against ESLint9.39.5. This candidate did not change that pre-existing
 tooling relationship; it remains visible for separate review.
 
+## Development-tool migration after `20b7e9e` (source only)
+
+The full-graph findings above are preserved as observations of the earlier
+lockfile. The following changes address their dependency paths in this isolated
+branch; runtime137 and d1 and their reviewed harnesses remain unchanged.
+
+| Tool/path | Source change | Compatibility review and deferred proof |
+|---|---|---|
+| All eight Vitest consumers | Exact4.1.12 | Replaces the affected runner/mocker and removes tinypool through the supported runner upgrade, without a cross-major worker override |
+| Vitest's Vite | Scoped7.3.7 | Within the runner's declared range; retains the Vite7 line rather than adopting Vite8 |
+| Web Happy DOM | Exact21.0.0 | Includes the newer SSRF defaults as well as the VM-evaluation changes; DOM/component compatibility still unexecuted |
+| Root ESLint | Exact10.14.0 | Removes the legacy eslintrc/js-yaml/minimatch3 path and aligns the existing `@eslint/js10.0.1` peer relationship |
+| Modern minimatch callers | Scoped11.0.1 | ESLint10, config-array>=0.23.5 and TS-ESLint's estree use the available named/class APIs; do not override legacy default-import consumers |
+| React Hooks plugin's Zod | Scoped4.6.6 | Plugin7.1.1 already uses `zod/v4` and declares support for Zod4 |
+
+Node remains pinned to22.16.0 and pnpm to10.34.5. The root engine declaration is
+narrowed to `^22.13.0 || >=24.0.0` to reflect ESLint10's supported range instead
+of implying every Node22 minor works. ESLint's flat config, rule severities,
+ignore patterns, React Hooks rules and Next rules are unchanged. The modern
+minimatch override is not imposed on old config-array versions. Its brace
+dependency resolves to the patched5.x line without forcing brace-expansion1
+callers onto a different API.
+
+Vitest4's default excludes no longer protect built `dist` directories. Three
+small configs for contracts, AI and Plaid add `**/dist/**` to
+`configDefaults.exclude` while retaining ordinary source/test discovery. Other
+packages already restrict discovery or do not emit builds. Database tests stay
+serialized. Numeric timeouts and the JSON reporter fields used by existing
+mutation parsers are retained in the reviewed upstream source, but their
+execution compatibility is unverified. Do not reuse frozen d1 manifests as
+though these new package and source identities matched.
+
+The Happy DOM environment explicitly retains disabled JavaScript evaluation,
+CSS/iframe page loading and image loading. It leaves CORS/TLS enforcement intact.
+Vitest executes test modules and React callbacks separately. These settings do
+not establish a sandbox or blanket network isolation: explicit fetch and iframe
+`srcdoc` still exist. Do not re-enable the resource defaults just to make a test
+green or suppress validation failures.
+
+Primary review sources:
+
+- [Vitest4 migration guide](https://v4.vitest.dev/guide/migration.html),
+  [exact runner package](https://raw.githubusercontent.com/vitest-dev/vitest/v4.1.12/packages/vitest/package.json),
+  [JSON reporter](https://raw.githubusercontent.com/vitest-dev/vitest/v4.1.12/packages/vitest/src/node/reporters/json.ts).
+- [Happy DOM21 release](https://github.com/capricorn86/happy-dom/releases/tag/v21.0.0),
+  [default settings](https://raw.githubusercontent.com/capricorn86/happy-dom/v21.0.0/packages/happy-dom/src/browser/DefaultBrowserSettings.ts).
+- [ESLint10 migration guide](https://eslint.org/docs/latest/use/migrate-to-10.0.0),
+  [exact package](https://raw.githubusercontent.com/eslint/eslint/v10.14.0/package.json),
+  [TS-ESLint peer contract](https://raw.githubusercontent.com/typescript-eslint/typescript-eslint/v8.65.0/packages/utils/package.json),
+  [minimatch11 package](https://raw.githubusercontent.com/isaacs/minimatch/v11.0.1/package.json).
+
+Pinned pnpm completed `install --lockfile-only --ignore-scripts` using registry
+metadata. This generated the lockfile without creating node_modules, downloading
+package code or running lifecycle scripts. This is source preparation, not an
+installation or test verdict. Per the current operator instruction, new audits,
+frozen installation, installed-lock comparison, source/secret checks, unit tests,
+lint, builds, canonical/mutation/browser runs all wait for unchanged host
+admission. No tool vulnerability is marked verified-retired at this stage.
+Raw source-preparation receipts remain private in
+`.evidence/dev-tool-remediation-20261101`.
+
+The follow-up admission check observed AC power, an open lid and acceptable
+load/disk/synchronization conditions, but only 1,497,792,512 available memory
+bytes against the unchanged 2,147,483,648 minimum. Admission was refused. No
+installation, audit, lint, secret scan, test, build or mutation ran during this
+development-tool source follow-up. Preserve **INVALID_ENVIRONMENT — NO TEST
+VERDICT** for that admission and **NOT RUN** for the verification stages.
+
+After admission, first check the exact frozen install and installed lock, then
+both production and full-graph advisory reports, test discovery after build,
+contract/ops/Prisma compatibility, component and mocked-provider tests, the full
+lint/ignore scope and React Hooks/Next canaries. Only a valid exact-candidate
+canonical baseline admits the applicable mutation suite. Do not combine these
+results with old SHA counts, alter assertions to accommodate tool regressions,
+or claim old hosted evidence transfers to these changes.
+
 ## Verification still required
 
 Only manifest/lock resolution and graph consistency, diff inspection and fresh registry advisory
