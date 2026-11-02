@@ -73,7 +73,7 @@ export function fieldErrorsFrom(error: ZodError): FieldError[] {
   return error.issues.map((issue) => ({
     path: issue.path
       .map((segment, index) =>
-        typeof segment === "number" ? `[${segment}]` : index === 0 ? segment : `.${segment}`,
+        typeof segment === "number" ? `[${segment}]` : index === 0 ? String(segment) : `.${String(segment)}`,
       )
       .join(""),
     message: issue.message,

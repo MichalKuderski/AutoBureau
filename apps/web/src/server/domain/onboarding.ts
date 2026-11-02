@@ -15,9 +15,9 @@ const StateSchema = z.object({
 type State = z.infer<typeof StateSchema>;
 const emptyState = (): State => ({ version: 1, caring_for: null, members: {}, selections: [], census_subject_ref: null, seeded_items: {}, complete: false });
 function stored(value: Prisma.JsonValue, householdId: string) {
-  const root = z.record(z.unknown()).safeParse(value);
+  const root = z.record(z.string(), z.unknown()).safeParse(value);
   if (!root.success) throw new HttpProblem("unavailable", "Your saved setup could not be loaded.");
-  const households = z.record(z.unknown()).safeParse(root.data.households ?? {});
+  const households = z.record(z.string(), z.unknown()).safeParse(root.data.households ?? {});
   if (!households.success) throw new HttpProblem("unavailable", "Your saved setup could not be loaded.");
   const current = households.data[householdId];
   const parsed = current === undefined ? { success: true as const, data: emptyState() } : StateSchema.safeParse(current);

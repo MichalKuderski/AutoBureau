@@ -25,7 +25,7 @@
     "@autobureau/contracts": "workspace:*",
     "@autobureau/db": "workspace:*",
     "stripe": "22.6.2",
-    "zod": "^3.24.0"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@prisma/client": "^6.2.0",

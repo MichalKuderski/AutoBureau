@@ -6,17 +6,17 @@ patches have been published or deployed. Frozen runtime137 and d1 remain intact.
 
 ## Narrow patch and actual observations
 
-Both web and billing now pin Next.js **15.5.28**, replacing the lockfile's
+The first patch pinned web and billing to Next.js **15.5.28**, replacing the lockfile's
 15.5.22. The pinned Node22.16.0/pnpm10.34.5 tools resolved the lockfile using
 `install --lockfile-only --ignore-scripts`. No node_modules was created and no
-package lifecycle script ran. The diff is limited to these two package
+package lifecycle script ran. That patch's diff was limited to these two package
 specifiers and Next/env/SWC package resolution/integrity/snapshot entries.
 No Next16 migration, schema change or application architecture change is made.
 
 A following targeted change pins Next-owned PostCSS8.5.24 and sharp0.35.5,
 nanoid major3 at3.3.18, source-map-js1.2.2, and only the already-Zod4 Vercel
 cli-config dependency at4.6.6. Next15.5.28 explicitly permits sharp
-`^0.34.3 || ^0.35.5`; the direct Zod3 and Prisma6 lines stay unchanged.
+`^0.34.3 || ^0.35.5`; that patch left the direct Zod3 and Prisma6 lines unchanged.
 Manifest/lock consistency checks confirm the intended resolved versions and
 overrides, with no node_modules created. These are source/lock observations, not
 installed compatibility evidence.
@@ -40,7 +40,7 @@ Windows-filesystem RCE does not match the recorded macOS/Linux deployment
 platforms, but Linux-relevant image advisories cannot be dismissed on that basis.
 No assertion of exploitation or absence of exploitation is made.
 
-## Resolution status and findings that remain open
+## Resolution status at the earlier `5fe64fe` checkpoint
 
 | Component | Observed locked version | Advisory minimum | Required review |
 |---|---|---|---|
@@ -51,14 +51,77 @@ No assertion of exploitation or absence of exploitation is made.
 | deepmerge-ts |7.1.5|8.0.0|Prisma config/CLI dependency and major-version compatibility|
 | Zod |3.25.76 and4.6.6|4.6.6|Direct Zod3 remains flagged; scoped existing-Zod4 path updated|
 
-The two remaining high advisories are direct Zod3 and Prisma-config deepmerge-ts7.
+The two high advisories remaining at that checkpoint were direct Zod3 and Prisma-config deepmerge-ts7.
 Do not force blanket major-version overrides merely to clear the report. Zod4
 applies defaults inside optional properties: current
-`ObligationDetailsPatchSchema = createFields.partial()` could populate omitted
+`ObligationDetailsPatchSchema = createFields.partial()` could have populated omitted
 fields under that change. `onboarding.ts` also uses the old one-argument
 `z.record(z.unknown())` form. A Zod migration needs explicit patch-no-reset,
 onboarding, contract/error and integration tests. Bounded requests and a disabled
 provider are not substitutes for documenting/retiring the findings.
+
+### Zod 4 compatibility follow-up (source work; no transferred PASS)
+
+The earlier audit and lock observations above describe the committed patch
+candidate `5fe64fe`, before this follow-up. Direct Zod manifests in contracts,
+web, billing service and ops now target exactly **4.6.6**. This is an upgrade of
+an existing validator, not a new runtime dependency or architecture change.
+Compatibility changes follow the maintainer's
+[Zod 4 migration guide](https://zod.dev/v4/changelog) and ADR-008/ADR-011:
+
+- Obligation create defaults are applied only to the create schema. PATCH uses
+  default-free fields so a title edit or empty body cannot reset saved direction,
+  priority, associations or money. New contract cases cover those merge semantics,
+  explicit null, amount/currency pairing, strict fields and status mutations.
+- Three saved-state record parsers use the explicit string-key/value form:
+  onboarding root, onboarding household namespaces and notification preferences.
+- Historical local-export subscription projection copies the Stripe decision's
+  field shape instead of using the removed `innerType()` effects-wrapper API;
+  the projection still excludes provider bindings and retains its versioned shape.
+- HTTP validation field paths stringify Zod 4's property-key segments while
+  retaining field-addressable paths and the existing problem+json envelope.
+
+No runtime validation success is inferred from these source edits.
+Frozen installation, installed-lock comparison, contract/ops/
+web/billing tests, typecheck and integration/canonical verification must be
+recorded for the resulting exact candidate. Existing Zod 4 changes to UUID/email
+validation, safe integers and unknown-valued object keys also require regression
+coverage through those suites; do not weaken validators merely to accommodate
+invalid fixtures.
+
+### Prisma-scoped deepmerge follow-up and fresh audit scope
+
+The only new override is `@prisma/config>deepmerge-ts: 8.0.0`. Inspection of the
+installed Prisma config 6.19.3 source in the unchanged d1 worktree found a dynamic
+import of the stable `deepmerge` export, used as c12's merger. This call path does
+not use Map merging, `deepmergeInto` or renamed types affected by v8. Remote/RC/
+package.json extension and dotenv loading are disabled there. This supports a
+scoped compatibility assessment; it is not installed-state proof for this new
+candidate. Use the actual new installation's `loadConfigFromFile` path, not only
+`defineConfig`, then Prisma validate/generate and fresh migration verification.
+The [official v8 release notes](https://github.com/RebeccaStevens/deepmerge-ts/releases/tag/v8.0.0)
+describe the breaking changes. No unsafe fast merger is substituted.
+
+Pinned pnpm resolved the new lockfile without installing packages or running
+lifecycle scripts. Its SHA256 is
+`94d5c9d79cec58b54619453abf34c90d209d61e112daea37deaa11715cd84bdc`.
+The production-only audit then exited **0** with **zero advisories**, no muted
+entries and no audit exclusions. This is a registry observation of this exact
+lockfile, not a full security or compatibility PASS.
+
+An additional full-graph audit exited **1** with metadata totals of **3 critical,
+13 high, 11 moderate and 1 low**. It includes Happy DOM, Vitest/mocker/tinypool,
+Vite, brace-expansion, js-yaml, minimatch, and the ESLint React Hooks plugin's
+remaining Zod3 path. Do not describe the whole repository as advisory-free.
+Test tooling migrations must be independently reviewed and verified; blanket
+cross-major overrides would compromise the harness used to establish evidence.
+The exact reports remain separate in
+`.evidence/production-readiness-20261101-02` alongside the host-admission receipt.
+
+Fresh admission observed AC power and an open lid, but only 1,248,575,488 available
+memory bytes against the unchanged 2,147,483,648 minimum. No canonical attempt or
+installation was started. Status remains **INVALID_ENVIRONMENT — NO TEST VERDICT**
+for host admission; the new 17 contract cases are **NOT RUN**.
 
 Lock resolution also reports the inherited `@eslint/js10.0.1` peer expectation
 for ESLint10 against ESLint9.39.5. This candidate did not change that pre-existing
@@ -74,6 +137,7 @@ applicable mutations and hosted browser/provider acceptance remain **NOT RUN on
 this candidate**. No prior SHA's PASS transfers.
 
 Raw audit and lock-resolution receipts remain private outside Git under
-`.evidence/security-dependencies-20261101`. Preserve the newer remote staging
+`.evidence/security-dependencies-20261101` and
+`.evidence/production-readiness-20261101-02`. Preserve the newer remote staging
 deployment hold, strict TLS, migration phases and restore-admission boundaries
 through any eventual source convergence. Production remains closed.

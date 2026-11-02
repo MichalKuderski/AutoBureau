@@ -50,7 +50,7 @@ export async function readNotifications({ request, ctx, db }: HandlerInput) {
 }
 const StoredScheduleSchema = z.object({ version: z.literal(1), schedule: NotificationScheduleSchema }).strict();
 function storedSchedule(value: Prisma.JsonValue) {
-  const root = z.record(z.unknown()).safeParse(value);
+  const root = z.record(z.string(), z.unknown()).safeParse(value);
   if (!root.success) throw new HttpProblem("unavailable", "Your notification preferences could not be loaded.");
   const state = root.data.notifications === undefined ? { success: true as const, data: { version: 1, schedule: defaultNotificationSchedule() } }
     : StoredScheduleSchema.safeParse(root.data.notifications);

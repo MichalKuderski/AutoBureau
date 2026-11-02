@@ -34,7 +34,9 @@ export const LocalExportSnapshotSchema = z.object({
     custody:rows(z.object({documentId:PrivacyExportIdSchema,state:z.enum(["copying","ready","held","cancelled","absent"]),reviewAt:instant}).strict()),
     processing:rows(z.object({documentId:PrivacyExportIdSchema,state:z.enum(["waiting","reserved","started","completed","failed","indeterminate","cancelled"]),periodStart:instant.nullable(),chargedAt:instant.nullable()}).strict()),
   }).strict().optional(), // Historical immutable V2 artifacts predate this category.
-  testSubscription: StripeTestStateSchema.innerType().pick({state:true,plan:true,paidThrough:true,premiumUntil:true}).extend({
+  // Copy the field shape, not the full decision refinement: this historical
+  // projection intentionally excludes provider bindings, as Zod 3's innerType did.
+  testSubscription: z.object(StripeTestStateSchema.shape).pick({state:true,plan:true,paidThrough:true,premiumUntil:true}).extend({
     mode:z.literal("test"),applicationEntitlementActivated:z.literal(false),reconciledAt:instant,
   }).strict().nullable(),
   entitlements: z.array(z.object({ plan: z.enum(["free", "premium"]), docsPerMonth: z.number().int().nonnegative(), membersMax: z.number().int().nonnegative(), docsUsedThisPeriod: z.number().int().nonnegative() }).strict()).max(1),
