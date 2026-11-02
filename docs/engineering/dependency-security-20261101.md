@@ -13,8 +13,17 @@ package lifecycle script ran. The diff is limited to these two package
 specifiers and Next/env/SWC package resolution/integrity/snapshot entries.
 No Next16 migration, schema change or application architecture change is made.
 
+A following targeted change pins Next-owned PostCSS8.5.24 and sharp0.35.5,
+nanoid major3 at3.3.18, source-map-js1.2.2, and only the already-Zod4 Vercel
+cli-config dependency at4.6.6. Next15.5.28 explicitly permits sharp
+`^0.34.3 || ^0.35.5`; the direct Zod3 and Prisma6 lines stay unchanged.
+Manifest/lock consistency checks confirm the intended resolved versions and
+overrides, with no node_modules created. These are source/lock observations, not
+installed compatibility evidence.
+
 The prepatch registry audit on exact6aa099e reported metadata totals of
 3critical/11high/4moderate. The postpatch audit reported **0critical/10high/2moderate**.
+The subsequent targeted-transitive audit reports **0critical/2high/0moderate**.
 These are separate reports for different source states, not merged test counts.
 Counts can include multiple dependency paths for one advisory; they do not count
 independent security boundaries. Both audit commands exit1 because findings remain.
@@ -31,17 +40,18 @@ Windows-filesystem RCE does not match the recorded macOS/Linux deployment
 platforms, but Linux-relevant image advisories cannot be dismissed on that basis.
 No assertion of exploitation or absence of exploitation is made.
 
-## Findings that remain open
+## Resolution status and findings that remain open
 
 | Component | Observed locked version | Advisory minimum | Required review |
 |---|---|---|---|
-| PostCSS |8.4.31|8.5.23|Next-owned pin/source-map behavior; validate build compatibility|
-| sharp |0.34.5|0.35.5|Native binary/platform/image-processing compatibility; Next integration|
-| nanoid |3.3.16|3.3.18|Transitive path and generator usage|
-| source-map-js |1.2.1|1.2.2|Transitive source-map parsing/build path|
+| PostCSS |8.5.24|8.5.23|Advisory no longer reported; build compatibility remains unverified|
+| sharp |0.35.5|0.35.5|Advisory no longer reported; native/image compatibility remains unverified|
+| nanoid3 |3.3.18|3.3.18|Advisory no longer reported; regression verification pending|
+| source-map-js |1.2.2|1.2.2|Advisory no longer reported; regression verification pending|
 | deepmerge-ts |7.1.5|8.0.0|Prisma config/CLI dependency and major-version compatibility|
-| Zod |3.25.76 and4.1.11|4.6.6|Direct contracts and OIDC transitive chain; major-version semantics|
+| Zod |3.25.76 and4.6.6|4.6.6|Direct Zod3 remains flagged; scoped existing-Zod4 path updated|
 
+The two remaining high advisories are direct Zod3 and Prisma-config deepmerge-ts7.
 Do not force blanket major-version overrides merely to clear the report. Zod4
 applies defaults inside optional properties: current
 `ObligationDetailsPatchSchema = createFields.partial()` could populate omitted
@@ -56,7 +66,7 @@ tooling relationship; it remains visible for separate review.
 
 ## Verification still required
 
-Only manifest/lock resolution, diff inspection and fresh registry advisory
+Only manifest/lock resolution and graph consistency, diff inspection and fresh registry advisory
 observations are complete. Frozen installation, installed-lock comparison,
 build/typecheck/lint, unit/controls/architecture checks, fresh migrations,
 restricted-role DB/HTTP/billing integration, actual refreshed scanner proof,
