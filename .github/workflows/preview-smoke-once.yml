@@ -1,0 +1,76 @@
+name: One-time existing preview smoke
+
+# Offline draft only. Publish ONLY after explicit approval of the exact diff and run.
+# This runs on the create event for one dedicated branch, never on main or PRs.
+# Do not open a PR from this branch: the repository's existing PR workflow deploys.
+"on":
+  create:
+
+permissions: {}
+
+concurrency:
+  group: pellum-smoke-existing-c004d38
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: >-
+      github.repository == 'MichalKuderski/AutoBureau'
+      && github.ref == 'refs/heads/verify/pellum-smoke-c004d38-20261109'
+      && github.event_name == 'create'
+      && github.event.ref_type == 'branch'
+      && github.event.ref == 'verify/pellum-smoke-c004d38-20261109'
+      && github.actor == 'MichalKuderski'
+      && github.triggering_actor == 'MichalKuderski'
+      && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Reuses existing protection and secret scope. No GitHub deployment record.
+    # If existing environment rules reject this branch/mode, stop; do not change them.
+    environment:
+      name: preview
+      deployment: false
+    defaults:
+      run:
+        shell: bash --noprofile --norc -euo pipefail {0}
+    steps:
+      - name: Locate preinstalled Node 22
+        run: |
+          shopt -s nullglob
+          candidates=("$RUNNER_TOOL_CACHE"/node/22.*/x64/bin/node)
+          if (( ${#candidates[@]} == 0 )); then
+            echo "::error::Preinstalled Node 22 unavailable; no software will be installed."
+            exit 1
+          fi
+          node22="$(printf '%s\n' "${candidates[@]}" | sort -V | tail -n 1)"
+          test -x "$node22"
+          "$node22" --version
+          printf 'NODE22=%s\n' "$node22" >> "$GITHUB_ENV"
+
+      - name: Fetch only the two reviewed public source files
+        run: |
+          work="$RUNNER_TEMP/pellum-smoke-c004d38"
+          mkdir "$work"
+          origin="https://raw.githubusercontent.com/MichalKuderski/AutoBureau/c004d38ad2125de5f583f2493aa85c4fe510c94b/scripts"
+          for file in smoke-deployment.mjs smoke-auth-evidence.mjs; do
+            curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
+              --connect-timeout 10 --max-time 30 --retry 0 \
+              "$origin/$file" --output "$work/$file"
+          done
+          cd "$work"
+          sha256sum --check --strict <<'HASHES'
+          0072b77d7c6f76f6593e3792b1bfbcf8f9179263bc9aab1f0e4782bf6c55df4b  smoke-deployment.mjs
+          86bd0715641861d71ced70bcfd1116115a49b22e01eae38ed2e997ab7f846b5a  smoke-auth-evidence.mjs
+          HASHES
+
+      - name: Run exactly one fixed-target smoke test
+        # Never move this credential to workflow/job env, GITHUB_ENV, output, or a file.
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          if [[ -z "${VERCEL_AUTOMATION_BYPASS_SECRET:-}" ]]; then
+            echo "::error::Existing preview automation secret unavailable; stopped without requests."
+            exit 1
+          fi
+          "$NODE22" "$RUNNER_TEMP/pellum-smoke-c004d38/smoke-deployment.mjs" \
+            "https://autobureau-staging-46swr56q0-data-analyst-mike.vercel.app"
