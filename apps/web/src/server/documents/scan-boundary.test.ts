@@ -60,6 +60,23 @@ describe("quarantined scan protocol", () => {
   it("does not surface exceptions or provider output", async () => {
     expect(await scanQuarantinedSnapshot(fixture, "application/pdf", { scan: async () => { throw new Error("sensitive-canary"); } }, scanContext)).toEqual({ verdict: "scanner-error" });
   });
+  it("runs the port prestart gate before scan; a refusal never invokes scan", async () => {
+    const scan = vi.fn(async (r: ScanRequest) => reply(r));
+    const prestart = vi.fn(async () => { throw new Error("scanner startup refused"); });
+    expect(await scanQuarantinedSnapshot(fixture, "application/pdf", { scan, prestart }, scanContext)).toEqual({ verdict: "scanner-error" });
+    expect(prestart).toHaveBeenCalledTimes(1);
+    expect(prestart).toHaveBeenCalledWith(scanContext.nonce, expect.anything());
+    expect(scan).not.toHaveBeenCalled();
+  });
+  it("calls prestart with the claim nonce before scan and still issues a clean receipt", async () => {
+    const order: string[] = [];
+    const scan = vi.fn(async (r: ScanRequest) => { order.push("scan"); return reply(r); });
+    const prestart = vi.fn(async () => { order.push("prestart"); });
+    const result = await scanQuarantinedSnapshot(fixture, "application/pdf", { scan, prestart }, scanContext);
+    expect(isVerifiedScan(result)).toBe(true);
+    expect(order).toEqual(["prestart", "scan"]);
+    expect(prestart).toHaveBeenCalledWith(scanContext.nonce, expect.anything());
+  });
   it("uses a separate minimal-env synthetic process with bounded heap, output and lifetime", async () => {
     const port: ScannerPort = { scan: (request, signal) => new Promise((resolve, reject) => {
       const child = spawn(process.execPath, ["--max-old-space-size=32", fileURLToPath(new URL("../../../../../scripts/fixtures/synthetic-document-scanner.mjs", import.meta.url))],

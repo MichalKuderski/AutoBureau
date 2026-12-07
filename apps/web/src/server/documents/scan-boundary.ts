@@ -18,6 +18,13 @@ export interface ScanRequest {
  * adapter is wired: the process/container sandbox remains an activation gate. */
 export interface ScannerPort {
   scan(request: ScanRequest, signal: AbortSignal): Promise<Uint8Array>;
+  /** Optional startup safeguard: when the port supplies one, the boundary runs
+   * it before any scan request. The broker adapter's prestart enforces the
+   * fail-closed pre-start gate (pinned image inspect, release pinning,
+   * socket/binary allowlist, signature freshness) before a container can be
+   * created. A refusal is a closed scanner-error; no port, host or release
+   * detail escapes. Ports without a prestart scan as before. */
+  prestart?(nonce: string, signal: AbortSignal): Promise<void>;
 }
 export type ScanResult = Readonly<
   | { verdict: "clean"; sha256: string; size: number; detectedType: UploadMime }
@@ -45,8 +52,14 @@ export async function scanQuarantinedSnapshot(bytes: Uint8Array, declaredType: u
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => { controller.abort(); reject(new Error("scan deadline")); }, SCAN_LIMITS.timeoutMs);
     });
-    const raw = await Promise.race([Promise.resolve().then(() => port.scan(
-      Object.freeze({ version: 2, release, nonce, bytes: new Uint8Array(snapshot) }), controller.signal)), deadline]);
+    const raw = await Promise.race([Promise.resolve().then(async () => {
+      // Startup safeguard: the port's pre-start gate runs before the scan
+      // request, inside the same deadline. A refusal rejects here and the
+      // existing catch below closes it as scanner-error; no container runs.
+      await port.prestart?.(nonce, controller.signal);
+      return port.scan(
+        Object.freeze({ version: 2, release, nonce, bytes: new Uint8Array(snapshot) }), controller.signal);
+    }), deadline]);
     if (!(raw instanceof Uint8Array) || raw.byteLength > SCAN_LIMITS.replyBytes || controller.signal.aborted) return refused("scanner-error");
     let reply: Reply;
     try { reply = replySchema.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw))); }

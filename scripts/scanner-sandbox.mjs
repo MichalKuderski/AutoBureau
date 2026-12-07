@@ -118,6 +118,15 @@ export function localDockerRuntime(socket, binary = '/usr/local/bin/docker') {
     child.stdin.on('error', kill); child.stdin.end(input);
   });
   return {
+    // Pinned-image read used by the startup safeguard (scanner-startup-gate.mjs):
+    // observes the local image Id for a digest before any container is created.
+    // A missing image, an unparseable reply or a daemon failure all reject.
+    imageInspect: async (image, signal) => {
+      const raw = await run(['image', 'inspect', image], undefined, signal ?? AbortSignal.timeout(10000), 64 * 1024);
+      const parsed = JSON.parse(raw.toString());
+      if (!Array.isArray(parsed) || typeof parsed[0]?.Id !== 'string') throw new Error('scanner runtime failed');
+      return parsed[0].Id;
+    },
     create: async (spec, signal) => { await run(spec.args, undefined, signal, 128); },
     inspect: async (spec, signal) => JSON.parse((await run(['inspect', spec.name], undefined, signal, 64 * 1024)).toString())[0],
     run: async (spec, input, signal) => {
