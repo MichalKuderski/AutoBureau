@@ -1,0 +1,207 @@
+# Scanner qualification run for Pellum (AutoBureau), branch safeguard-startup-gate.
+#
+# Approved by Michal 2026-12-07; added after the signature-refresh commit
+# 7d9a560 landed on safeguard-startup-gate (ClamAV 1.4.7 pins in
+# scripts/scanner/upstream.json, local-release.json, signatures.sha256 and
+# Dockerfile). The startup gate refuses stale pins (CVDs older than 14 days),
+# so this workflow fails fast at the gate step if the pins go stale again.
+#
+# Triggered manually only (workflow_dispatch). Synthetic files only — no
+# secrets, no production data, no real documents, no pilot data. The runner
+# is an ephemeral GitHub-hosted VM, destroyed when the job ends, so there is
+# no teardown and no persistent host. This qualifies the scanner run; it is
+# NOT a staging/pilot host.
+#
+# UNTESTED as a whole: no workflow run has executed it (no commit, no run).
+# Individual pieces were verified against the repo code on 2026-12-07:
+# node --test suites 67/67 on Michal's Mac; probe-local.mjs read for its
+# hardcoded image tag, socket arg and /private/tmp use; broker entry points
+# read for the scan request shape. Anything marked UNTESTED below has not
+# been executed anywhere.
+name: Scanner qualification (synthetic only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scanner-qualification
+  cancel-in-progress: false
+
+env:
+  SCANNER_IMAGE: pellum-local-scanner:adr018-20260920
+
+jobs:
+  qualify:
+    name: qualify scanner on ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        # workflow_dispatch runs on the branch selected at dispatch time;
+        # dispatch this from safeguard-startup-gate AFTER the refresh commit.
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install and build
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Scanner unit suites (mocked)
+        run: node --test scripts/scanner-sandbox.test.mjs scripts/scanner-startup-gate.test.mjs
+        # Expect 67 pass, 0 fail (33 sandbox + 34 gate). No Docker needed.
+
+      - name: Targeted vitest — scan boundary prestart tests
+        working-directory: apps/web
+        run: pnpm exec vitest run src/server/documents/scan-boundary.test.ts
+        # Runs the 2 prestart tests added by the safeguard (plus the file's
+        # other boundary tests). Full `pnpm test` is covered by CI.
+
+      - name: Docker version and local prerequisites
+        run: |
+          docker --version
+          docker buildx version
+          # probe-local.mjs hardcodes /usr/local/bin/docker and uses
+          # /private/tmp for scratch dirs; the ubuntu runner has neither.
+          # Mirror the repo CI setup (ci.yml provisions /private/tmp).
+          if [ ! -x /usr/local/bin/docker ]; then sudo ln -s /usr/bin/docker /usr/local/bin/docker; fi
+          ls -la /usr/local/bin/docker
+          sudo mkdir -p /private/tmp
+          sudo chown "$(id -u):$(id -g)" /private/tmp
+          sudo chmod 0700 /private/tmp
+          test "$(realpath /private/tmp)" = /private/tmp
+
+      - name: Build the derived scanner image
+        run: |
+          docker build --platform linux/amd64 --pull=false \
+            -t "$SCANNER_IMAGE" \
+            -f scripts/scanner/Dockerfile scripts/scanner
+          # The built image Id must equal the reviewed pin — a mismatch
+          # means the Dockerfile or the pin files disagree; fail here.
+          BUILT_ID=$(docker image inspect "$SCANNER_IMAGE" --format '{{.Id}}')
+          PINNED_ID=$(python3 -c "import json; print(json.load(open('scripts/scanner/local-release.json'))['image'])")
+          echo "built:  $BUILT_ID"
+          echo "pinned: $PINNED_ID"
+          test "$BUILT_ID" = "$PINNED_ID"
+
+      - name: Startup gate check against refreshed records (live inspect)
+        run: |
+          cat > "$RUNNER_TEMP/gate-check.mjs" <<'EOF'
+          import { execFileSync } from 'node:child_process';
+          import { readFileSync } from 'node:fs';
+          import { randomUUID } from 'node:crypto';
+          const ws = process.env.GITHUB_WORKSPACE;
+          const { checkScannerStartup } = await import(ws + '/scripts/scanner-startup-gate.mjs');
+          const release = JSON.parse(readFileSync(ws + '/scripts/scanner/local-release.json', 'utf8'));
+          const upstream = JSON.parse(readFileSync(ws + '/scripts/scanner/upstream.json', 'utf8'));
+          const imageId = execFileSync('/usr/local/bin/docker', ['image', 'inspect', process.env.SCANNER_IMAGE, '--format', '{{.Id}}'], { encoding: 'utf8' }).trim();
+          const evidence = checkScannerStartup({ release, nonce: randomUUID(), socket: 'unix:///var/run/docker.sock', binary: '/usr/local/bin/docker', imageId, upstream });
+          console.log('GATE PASS:', JSON.stringify(evidence));
+          EOF
+          node "$RUNNER_TEMP/gate-check.mjs"
+          # A refusal here fails the job by design: it means the refresh
+          # has not landed or a pin is wrong. Do not proceed past a refusal.
+
+      - name: Isolation readback, limits, watchdog and cleanup (probe-local)
+        run: |
+          node scripts/scanner/probe-local.mjs unix:///var/run/docker.sock "$RUNNER_TEMP/probe-results.json"
+          cat "$RUNNER_TEMP/probe-results.json"
+        # probe-local asserts, and exits 1 unless ALL of these hold:
+        # controls mode shows uid 65532, CapEff 0, NoNewPrivs 1, Seccomp 2,
+        # 3 GiB RAM / no swap / 1 CPU / 16 PIDs / 64 fds, root read-only,
+        # /tmp noexec + bounded, network denied; hang mode ends in
+        # 'scanner deadline' (40 s watchdog); crash mode ends in
+        # 'scanner runtime failed'; no container remains after any mode.
+        # UNTESTED on a GitHub runner: probe-local was written and run on a
+        # Mac (ARM64, emulated amd64); the runner is native x86_64.
+
+      - name: Real ClamAV scans via the gate-wired broker (synthetic only)
+        run: |
+          cat > "$RUNNER_TEMP/qualification-scan.mjs" <<'EOF'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          import { randomUUID } from 'node:crypto';
+          const ws = process.env.GITHUB_WORKSPACE;
+          const { clamavScannerPort } = await import(ws + '/scripts/scanner-clamav.mjs');
+          const { canonicalDeadlinePdf } = await import(ws + '/services/ai/dist/canonical-pdf.js');
+          const release = JSON.parse(readFileSync(ws + '/scripts/scanner/local-release.json', 'utf8'));
+          const port = clamavScannerPort('unix:///var/run/docker.sock', release);
+          const request = (bytes) => ({ version: 2,
+            release: { engine: release.engine.slice(7), signatures: release.signatures.slice(7), sandbox: release.image.slice(7) },
+            nonce: randomUUID(), bytes });
+          const results = {};
+          // 1. Synthetic clean PDF (byte-exact canonical deadline PDF).
+          const clean = Buffer.from(canonicalDeadlinePdf('2030-06-15'), 'utf8');
+          results.clean = JSON.parse((await port.scan(request(clean), new AbortController().signal)).toString()).verdict;
+          // 2. Malformed input: PDF header, no %%EOF trailer.
+          try {
+            await port.scan(request(Buffer.from('%PDF-1.4\nGARBAGE\n')), new AbortController().signal);
+            results.malformed = 'UNEXPECTED SUCCESS';
+          } catch (e) { results.malformed = e.message; }
+          // 3. Fake PDF header + EICAR string via the broker. Recorded, not
+          // asserted: ADR-018 observed this as AV-clean -> indeterminate
+          // (the canonical-format gate refuses it). A different verdict is
+          // a finding to report, not a pass/fail gate for this run.
+          const eicar = 'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
+          const fakePdf = Buffer.from('%PDF-1.4\n' + eicar + '\n%%EOF\n');
+          try {
+            results.fakePdfEicar = JSON.parse((await port.scan(request(fakePdf), new AbortController().signal)).toString()).verdict;
+          } catch (e) { results.fakePdfEicar = 'error: ' + e.message; }
+          writeFileSync(process.env.SCAN_RESULTS, JSON.stringify(results, null, 2));
+          console.log(JSON.stringify(results, null, 2));
+          if (results.clean !== 'clean') { console.error('FAIL: clean PDF verdict is not clean'); process.exitCode = 1; }
+          if (results.malformed !== 'scanner input refused') { console.error('FAIL: malformed input was not refused'); process.exitCode = 1; }
+          EOF
+          SCAN_RESULTS="$RUNNER_TEMP/scan-results.json" node "$RUNNER_TEMP/qualification-scan.mjs"
+
+      - name: EICAR rejection at the engine entrypoint (direct, synthetic)
+        run: |
+          # The broker's type-sniff refuses raw non-PDF/PNG/JPEG bytes by
+          # design, so the standard unwrapped EICAR file cannot go through
+          # the broker. ADR-018 records it as rejected by the same inspected
+          # engine: prove that here by piping it to the derived image's
+          # fixed /scanner/scan entrypoint. Flags mirror the broker's
+          # create args (network none, read-only + bounded tmpfs, 1 CPU,
+          # 3 GiB, 16 PIDs).
+          EICAR='X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'
+          printf '%s' "$EICAR" | docker run --rm -i --pull=never --network=none \
+            --read-only --user 65532:65532 --cap-drop=ALL \
+            --security-opt=no-new-privileges=true --cpus=1 \
+            --memory=3072m --memory-swap=3072m --pids-limit=16 \
+            --ulimit nofile=64:64 --ulimit core=0:0 --ipc=none \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=67108864,mode=700,uid=65532,gid=65532 \
+            --entrypoint=/scanner/scan "$SCANNER_IMAGE" > "$RUNNER_TEMP/eicar-result.txt"
+          echo "EICAR result: $(cat "$RUNNER_TEMP/eicar-result.txt")"
+          test "$(cat "$RUNNER_TEMP/eicar-result.txt")" = "REJECTED"
+
+      - name: No scanner container remains
+        if: always()
+        run: |
+          REMAINING=$(docker ps -a --filter "ancestor=$SCANNER_IMAGE" --format '{{.Names}}')
+          echo "remaining containers for $SCANNER_IMAGE: '${REMAINING}'"
+          test -z "$REMAINING"
+          SCAN_LEFT=$(docker ps -a --filter 'name=pellum-scan-' --format '{{.Names}}')
+          echo "remaining pellum-scan-* containers: '${SCAN_LEFT}'"
+          test -z "$SCAN_LEFT"
+
+      - name: Upload qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scanner-qualification-evidence
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/probe-results.json
+            ${{ runner.temp }}/scan-results.json
+            ${{ runner.temp }}/eicar-result.txt
+          # Note: the gate-check output and docker versions are in the job
+          # log. The artifact holds the machine-readable evidence files.
