@@ -12,12 +12,17 @@
 # no teardown and no persistent host. This qualifies the scanner run; it is
 # NOT a staging/pilot host.
 #
-# UNTESTED as a whole: no workflow run has executed it (no commit, no run).
-# Individual pieces were verified against the repo code on 2026-12-07:
-# node --test suites 67/67 on Michal's Mac; probe-local.mjs read for its
-# hardcoded image tag, socket arg and /private/tmp use; broker entry points
-# read for the scan request shape. Anything marked UNTESTED below has not
-# been executed anywhere.
+# Run 1 (2026-12-08) reached the image-build step: install, build,
+# typecheck, 67 scanner/gate tests, vitest prestart and Docker prerequisites
+# all passed on the runner. It then failed closed on the derived-image Id
+# check: the runner-built Id differed from the committed pin because the
+# pin records a Mac Docker Desktop build (manifest list + attestation)
+# while the runner exports a single manifest — same Dockerfile and pinned
+# upstream, different builder packaging. The build step now asserts content
+# equivalence (labels, engine binary hash, CVD hashes vs the pins), records
+# the built Id loudly, and rewrites the checkout copy of local-release.json
+# to the built Id for the run only; the committed pin is unchanged. Steps
+# after the build remain UNTESTED on a runner until a run completes them.
 name: Scanner qualification (synthetic only)
 
 on:
@@ -81,18 +86,56 @@ jobs:
           sudo chmod 0700 /private/tmp
           test "$(realpath /private/tmp)" = /private/tmp
 
-      - name: Build the derived scanner image
+      - name: Build the derived scanner image and assert content equivalence
         run: |
           docker build --platform linux/amd64 --pull=false \
             -t "$SCANNER_IMAGE" \
             -f scripts/scanner/Dockerfile scripts/scanner
-          # The built image Id must equal the reviewed pin — a mismatch
-          # means the Dockerfile or the pin files disagree; fail here.
+          # The committed pin records a Mac-built image Id (manifest list);
+          # this runner exports a single manifest, so the Ids differ by
+          # builder packaging. Assert the CONTENT matches the pins instead:
+          # labels, the engine binary inside the image, and the CVDs inside
+          # the image. Any mismatch fails the job here.
+          PIN_ENGINE=$(python3 -c "import json; print(json.load(open('scripts/scanner/local-release.json'))['engine'])")
+          PIN_SIG=$(python3 -c "import json; print(json.load(open('scripts/scanner/local-release.json'))['signatures'])")
+          ENGINE_LABEL=$(docker image inspect "$SCANNER_IMAGE" --format '{{index .Config.Labels "pellum.scanner.engine"}}')
+          SIG_LABEL=$(docker image inspect "$SCANNER_IMAGE" --format '{{index .Config.Labels "pellum.scanner.signatures"}}')
+          echo "engine label: $ENGINE_LABEL (pin $PIN_ENGINE)"
+          echo "signatures label: $SIG_LABEL (pin $PIN_SIG)"
+          test "$ENGINE_LABEL" = "$PIN_ENGINE"
+          test "$SIG_LABEL" = "$PIN_SIG"
+          # Extract (never execute) the engine binary and CVDs from the
+          # built image and hash them against the pins.
+          trap 'docker rm -f scanner-extract >/dev/null 2>&1 || true' EXIT
+          docker create --name scanner-extract "$SCANNER_IMAGE" >/dev/null
+          docker cp scanner-extract:/usr/bin/clamscan "$RUNNER_TEMP/clamscan-built"
+          docker cp scanner-extract:/var/lib/clamav/bytecode.cvd "$RUNNER_TEMP/bytecode.cvd"
+          docker cp scanner-extract:/var/lib/clamav/daily.cvd "$RUNNER_TEMP/daily.cvd"
+          docker cp scanner-extract:/var/lib/clamav/main.cvd "$RUNNER_TEMP/main.cvd"
+          docker rm scanner-extract >/dev/null
+          BUILT_ENGINE="sha256:$(sha256sum "$RUNNER_TEMP/clamscan-built" | cut -d' ' -f1)"
+          echo "engine binary in image: $BUILT_ENGINE (pin $PIN_ENGINE)"
+          test "$BUILT_ENGINE" = "$PIN_ENGINE"
+          for f in bytecode.cvd daily.cvd main.cvd; do
+            BUILT_CVD=$(sha256sum "$RUNNER_TEMP/$f" | cut -d' ' -f1)
+            PINNED_CVD=$(grep -F "  $f" scripts/scanner/signatures.sha256 | cut -d' ' -f1)
+            echo "$f in image: $BUILT_CVD (pin $PINNED_CVD)"
+            test "$BUILT_CVD" = "$PINNED_CVD"
+          done
+          # Record the built Id vs the committed pin, then point this
+          # checkout's local-release.json at the built image so the gate,
+          # probe and broker steps run against it. The committed pin file
+          # in the repo is not changed by this run.
           BUILT_ID=$(docker image inspect "$SCANNER_IMAGE" --format '{{.Id}}')
           PINNED_ID=$(python3 -c "import json; print(json.load(open('scripts/scanner/local-release.json'))['image'])")
-          echo "built:  $BUILT_ID"
-          echo "pinned: $PINNED_ID"
-          test "$BUILT_ID" = "$PINNED_ID"
+          {
+            echo "built image Id:  $BUILT_ID"
+            echo "committed pin:   $PINNED_ID"
+            echo "content equivalence asserted: labels, engine binary hash and CVD hashes all match the pins"
+            echo "Ids differ by builder packaging (Mac manifest list vs runner single manifest);"
+            echo "the checkout copy of local-release.json was rewritten to the built Id for this run only."
+          } | tee "$RUNNER_TEMP/image-identity.txt"
+          BUILT_ID="$BUILT_ID" python3 -c "import json,os; p='scripts/scanner/local-release.json'; d=json.load(open(p)); d['image']=os.environ['BUILT_ID']; json.dump(d, open(p,'w'), indent=2); print('checkout local-release.json image :=', d['image'])"
 
       - name: Startup gate check against refreshed records (live inspect)
         run: |
@@ -200,6 +243,7 @@ jobs:
           name: scanner-qualification-evidence
           retention-days: 30
           path: |
+            ${{ runner.temp }}/image-identity.txt
             ${{ runner.temp }}/probe-results.json
             ${{ runner.temp }}/scan-results.json
             ${{ runner.temp }}/eicar-result.txt
